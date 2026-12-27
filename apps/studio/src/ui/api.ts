@@ -1,8 +1,10 @@
 import type { ScrollDirection } from '@ariadne/core/types';
+import { APK_TYPE } from '../shared/api-types.ts';
 import type {
   ActionResponse,
   AddCaseStepRequest,
   ApiErrorBody,
+  AppInstallResponse,
   BlockDetail,
   BlockRecordingResponse,
   BlockSaveRequest,
@@ -21,6 +23,7 @@ import type {
   FileContent,
   FileListResponse,
   FileRootsResponse,
+  HostInfo,
   KeyRequest,
   PinchRequest,
   ProjectInfo,
@@ -37,6 +40,7 @@ import type {
   WaitForRequest,
   WaitRequest,
 } from '../shared/api-types.ts';
+import { appUrl } from './host.ts';
 
 export class ApiError extends Error {
   constructor(
@@ -51,10 +55,11 @@ export class ApiError extends Error {
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 async function request<T>(method: Method, url: string, body?: unknown): Promise<T> {
-  const response = await fetch(url, {
+  const file = body instanceof Blob;
+  const response = await fetch(appUrl(url), {
     method,
-    headers: body === undefined ? {} : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? {} : { 'content-type': file ? APK_TYPE : 'application/json' },
+    body: body === undefined ? undefined : file ? body : JSON.stringify(body),
   });
   const text = await response.text();
   const data: unknown = text ? JSON.parse(text) : null;
@@ -81,6 +86,8 @@ export type EvidenceDetails = {
 };
 
 export const api = {
+  host: () => request<HostInfo>('GET', '/api/host'),
+  installApp: (deviceId: string, apk: File) => request<AppInstallResponse>('POST', `/api/app/install?deviceId=${encodeURIComponent(deviceId)}`, apk),
   project: () => request<ProjectInfo>('GET', '/api/project'),
   fileRoots: () => request<FileRootsResponse>('GET', '/api/files'),
   fileList: (path: string) => request<FileListResponse>('GET', `/api/files/list?path=${encodeURIComponent(path)}`),
@@ -132,7 +139,7 @@ export const api = {
   finishCase: (picks: number[]) => request<CaseFinishResponse>('POST', '/api/case/finish', { picks }),
   discardCase: () => request<{ ok: true; restored?: boolean }>('POST', '/api/case/discard'),
   currentCase: () => request<CurrentCaseView | null>('GET', '/api/case/current'),
-  diagnosticsUrl: (screenshots: boolean) => `/api/diagnostics${screenshots ? '?screenshots=1' : ''}`,
+  diagnosticsUrl: (screenshots: boolean) => appUrl(`/api/diagnostics${screenshots ? '?screenshots=1' : ''}`),
   phone: () => request<PhoneStatus>('GET', '/api/phone'),
   phoneStart: () => request<PhoneStatus>('POST', '/api/phone/start'),
   phoneStop: () => request<PhoneStatus>('POST', '/api/phone/stop'),
@@ -159,8 +166,8 @@ export const api = {
   installStatus: () => request<ToolInstallStatus>('GET', '/api/setup/install'),
   startInstall: () => request<ToolInstallStatus>('POST', '/api/setup/install', { acceptTerms: true }),
   startEmulator: (name: string) => request<{ ok: true; name: string }>('POST', '/api/setup/emulator', { name }),
-  caseExportUrl: (caseId: string, format: ExportFormat) => `${caseUrl(caseId)}/export?format=${format}`,
-  projectExportUrl: (format: ExportFormat) => `/api/export?format=${format}`,
+  caseExportUrl: (caseId: string, format: ExportFormat) => appUrl(`${caseUrl(caseId)}/export?format=${format}`),
+  projectExportUrl: (format: ExportFormat) => appUrl(`/api/export?format=${format}`),
   evidenceUrl: (suiteId: string, details: EvidenceDetails) => {
     const query = new URLSearchParams();
     for (const key of ['release', 'testedBy', 'signoffRole', 'knownIssues', 'conclusion'] as const) {
@@ -169,6 +176,6 @@ export const api = {
     }
     if (details.screens !== 'all') query.set('screens', details.screens);
     const search = query.toString();
-    return `/api/suites/${encodeURIComponent(suiteId)}/evidence${search ? `?${search}` : ''}`;
+    return appUrl(`/api/suites/${encodeURIComponent(suiteId)}/evidence${search ? `?${search}` : ''}`);
   },
 };

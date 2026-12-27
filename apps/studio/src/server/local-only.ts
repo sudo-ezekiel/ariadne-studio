@@ -34,6 +34,11 @@ export function asksForApi(request: Routed): boolean {
   return request.url.startsWith('/api/') || routeOf(request).startsWith('/api/');
 }
 
+/** True when the browser says another site made this request. */
+export function crossSite(headers: Pick<Headers, 'sec-fetch-site'>): boolean {
+  return [headers['sec-fetch-site']].flat().join(',').includes('cross-site');
+}
+
 /**
  * False for a request made by another site. `listenHost` is the address the
  * server listens on: someone who passed --host on purpose reaches it by another
@@ -43,7 +48,7 @@ export function fromThisComputer(headers: Headers, listenHost: string): boolean 
   const host = headers.host ?? '';
   // A rebound name arrives here with that name as its Host.
   if (isLoopback(listenHost) && !LOOPBACK_NAME.test(nameOf(host))) return false;
-  if ([headers['sec-fetch-site']].flat().join(',').includes('cross-site')) return false;
+  if (crossSite(headers)) return false;
   if (!headers.origin) return true;
   let origin: URL;
   try {

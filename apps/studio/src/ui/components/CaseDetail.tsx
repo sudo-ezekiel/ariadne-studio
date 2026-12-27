@@ -4,6 +4,7 @@ import { caseFlowItems, type FlowItem } from '@ariadne/core/flow-layout';
 import { LOOKS_DIFFERENT_BELOW } from '@ariadne/core/similarity';
 import type { BlockSummary, CaseDetailResponse, EditRequest, StepPatch, StepResultView, StepView } from '../../shared/api-types.ts';
 import { api } from '../api.ts';
+import { appUrl } from '../host.ts';
 import { BlockSteps } from './Blocks.tsx';
 import { CheckIcon, CrossIcon, PuzzleIcon } from './Icons.tsx';
 import { MarkCell } from './Mark.tsx';
@@ -275,13 +276,13 @@ export function CaseDetail({ detail, blocks, busy, sessionOpen, suiteRunning, ac
           <>
             {runIndex === 0 ? 'Last run' : 'Run'} {run.passed ? 'passed' : 'failed'} on {formatDate(run.startedAt)}
             {run.suiteId && <> in Run all</>} (exit code {run.exitCode}).{' '}
-            <a href={run.reportUrl} target="_blank" rel="noreferrer">
+            <a href={appUrl(run.reportUrl)} target="_blank" rel="noreferrer">
               Shareable report
             </a>
             {run.videoUrl && (
               <>
                 {' · '}
-                <a href={run.videoUrl} target="_blank" rel="noreferrer">
+                <a href={appUrl(run.videoUrl)} target="_blank" rel="noreferrer">
                   Video
                 </a>
               </>
@@ -311,8 +312,8 @@ export function CaseDetail({ detail, blocks, busy, sessionOpen, suiteRunning, ac
       {run?.deviceProblem && <p className="run-error">{run.deviceProblem}</p>}
       {run?.error && !run.deviceProblem && <p className="run-error">{run.error}</p>}
       {run?.screenshotUrl && (
-        <a className="failure-shot" href={run.screenshotUrl} target="_blank" rel="noreferrer" title="Maestro's screenshot at the failure">
-          <img className="thumb" src={run.screenshotUrl} alt="Screen when the run failed" />
+        <a className="failure-shot" href={appUrl(run.screenshotUrl)} target="_blank" rel="noreferrer" title="Maestro's screenshot at the failure">
+          <img className="thumb" src={appUrl(run.screenshotUrl)} alt="Screen when the run failed" />
           <span className="hint">Maestro's screenshot at the failure</span>
         </a>
       )}
@@ -396,13 +397,13 @@ export function CaseDetail({ detail, blocks, busy, sessionOpen, suiteRunning, ac
               </span>
               <span className="shots">
                 {step?.screenshotUrl && !timing && (
-                  <a href={step.screenshotUrl} target="_blank" rel="noreferrer" title="Recorded">
-                    <img className="thumb" src={step.screenshotUrl} alt={`Recorded screen after step ${step.index}`} />
+                  <a href={appUrl(step.screenshotUrl)} target="_blank" rel="noreferrer" title="Recorded">
+                    <img className="thumb" src={appUrl(step.screenshotUrl)} alt={`Recorded screen after step ${step.index}`} />
                   </a>
                 )}
                 {result?.replayScreenshotUrl && !timing && (
-                  <a href={result.replayScreenshotUrl} target="_blank" rel="noreferrer" title="Replayed">
-                    <img className="thumb thumb-replay" src={result.replayScreenshotUrl} alt={`Replayed screen after row ${flowIndex + 1}`} />
+                  <a href={appUrl(result.replayScreenshotUrl)} target="_blank" rel="noreferrer" title="Replayed">
+                    <img className="thumb thumb-replay" src={appUrl(result.replayScreenshotUrl)} alt={`Replayed screen after row ${flowIndex + 1}`} />
                   </a>
                 )}
               </span>

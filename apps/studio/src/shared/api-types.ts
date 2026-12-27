@@ -54,6 +54,15 @@ export type ScreenState = {
   elsewhere?: { app: string; home: boolean };
 };
 
+/** GET /api/host: whether this studio is on the person's own computer, or on a server behind a sign-in. */
+export type HostInfo = { hosted: false } | { hosted: true; workspace?: string; user?: string };
+
+/** The content type of POST /api/app/install, whose body is the APK itself. */
+export const APK_TYPE = 'application/vnd.android.package-archive';
+
+/** `appId` is there when the install added one app; an update of an app already on the phone names none. */
+export type AppInstallResponse = { appId?: string };
+
 export type ApiErrorBody = { error: { code: string; message: string } };
 
 export type DeviceInfo = {

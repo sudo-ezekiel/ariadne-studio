@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { DeviceInfo, SessionInfo } from '../../shared/api-types.ts';
+import { useHost } from '../host.ts';
 import { RefreshIcon } from './Icons.tsx';
 
 type Props = {
@@ -15,10 +16,38 @@ type Props = {
   onOpen: () => void;
   onClose: () => void;
   onOpenSetup: () => void;
+  /** Puts an APK from the person's computer on the chosen phone; only offered on a server. */
+  onInstallApp: (apk: File) => void;
 };
 
 function deviceName(devices: DeviceInfo[], id: string | undefined): string {
   return devices.find((device) => device.id === id)?.name ?? id ?? '';
+}
+
+/** The chosen phone is a cloud phone: nobody can put the app on it by hand. */
+function InstallApp({ disabled, onInstall }: { disabled: boolean; onInstall: (apk: File) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <p className="connection-help">
+      App not on the phone, or a new build to test?{' '}
+      <button type="button" className="link" onClick={() => input.current?.click()} disabled={disabled}>
+        Install app
+      </button>
+      <input
+        ref={input}
+        type="file"
+        accept=".apk,application/vnd.android.package-archive"
+        aria-label="APK file"
+        hidden
+        onChange={(event) => {
+          const apk = event.target.files?.[0];
+          // Cleared, so choosing the same file again after a failure counts as a choice.
+          event.target.value = '';
+          if (apk) onInstall(apk);
+        }}
+      />
+    </p>
+  );
 }
 
 /**
@@ -27,6 +56,7 @@ function deviceName(devices: DeviceInfo[], id: string | undefined): string {
  */
 export function ConnectionCard(props: Props) {
   const { devices, deviceId, appId, session, busy, caseActive } = props;
+  const { hosted } = useHost();
   const [changing, setChanging] = useState(false);
 
   // A new connection, or losing one, closes the fields again.
@@ -111,12 +141,16 @@ export function ConnectionCard(props: Props) {
           )}
         </span>
       </form>
-      <p className="connection-help">
-        {devices.length === 0 ? 'No emulator or phone found. ' : 'Device not listed? '}
-        <button type="button" className="link" onClick={props.onOpenSetup}>
-          Device setup
-        </button>
-      </p>
+      {hosted ? (
+        <InstallApp disabled={Boolean(busy) || !deviceId || caseActive} onInstall={props.onInstallApp} />
+      ) : (
+        <p className="connection-help">
+          {devices.length === 0 ? 'No emulator or phone found. ' : 'Device not listed? '}
+          <button type="button" className="link" onClick={props.onOpenSetup}>
+            Device setup
+          </button>
+        </p>
+      )}
     </section>
   );
 }

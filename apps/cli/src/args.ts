@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
+import { HostedSettingsError, hostedFromEnv, type HostedOptions } from '@ariadne/studio/server';
 
 export const DEFAULT_PORT = 4711;
 export const DEFAULT_HOST = '127.0.0.1';
@@ -45,6 +46,8 @@ export type RunOptions = {
   host: string;
   sessionName: string;
   open: boolean;
+  /** Set on a server, where the studio runs behind a proxy that signs people in. */
+  hosted?: HostedOptions;
 };
 
 export type CliCommand = { kind: 'help' } | { kind: 'version' } | { kind: 'init'; folder: string } | { kind: 'run'; options: RunOptions };
@@ -120,5 +123,13 @@ export function parseCliArgs(argv: string[], env: NodeJS.ProcessEnv, cwd: string
         : DEFAULT_PORT;
   const host = values.host?.trim() || env.HOST?.trim() || DEFAULT_HOST;
   const sessionName = values.session?.trim() || env.ARIADNE_SESSION_NAME?.trim() || DEFAULT_SESSION;
-  return { kind: 'run', options: { projectDir, port, host, sessionName, open: values.open ?? true } };
+  let hosted;
+  try {
+    hosted = hostedFromEnv(env);
+  } catch (error) {
+    if (error instanceof HostedSettingsError) throw new UsageError(error.message);
+    throw error;
+  }
+  // A server has no browser to open.
+  return { kind: 'run', options: { projectDir, port, host, sessionName, open: hosted ? false : (values.open ?? true), ...(hosted ? { hosted } : {}) } };
 }

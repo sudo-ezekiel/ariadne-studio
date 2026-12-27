@@ -1,6 +1,6 @@
 # Spec: BA recorder for Maestro flows
 
-Status: decided design for Milestones 1 to 8. Section 17 lists what comes later.
+Status: decided design for Milestones 1 to 11. Section 20 lists what comes later.
 Product name: Ariadne (decided 2026-11-02). Branding, colours and the words the studio uses are in docs/brand.md; where this spec says Open/Close, Start case, Expect and Replay, the studio now says Connect/Disconnect, Start recording, Check and Run.
 Owner: Ezekiel. Written 2026-10-30.
 
@@ -34,7 +34,8 @@ Why these choices:
 - Voice narration, record-then-split timeline, Excel or Word export. Milestone 3.
 - Packaging as Electron or Tauri. The MVP is a local Node server plus a browser UI,
   launched by one command. Keep the server and UI separable so wrapping later is cheap.
-- Authentication, multi-user, cloud. None.
+- Authentication, multi-user, cloud. None. Section 19 later let the studio run behind a proxy that
+  does the sign-in; it still has no login of its own.
 
 ## 3. Verified facts about the dependencies (checked 2026-10-30)
 
@@ -948,7 +949,47 @@ wait instead of checking, and a Wait that can be dragged in and does not look li
   event was there passed, and one where it was gone failed on the Wait until row after 5.2 s with
   the tap after it not run. Not tried on a real phone or on Windows.
 
-## 19. Later
+## 19. Milestone 11: hosted mode
+
+The studio can run on a server beside one or more phones (emulators or real ones that adb reaches),
+used from a browser with nothing installed. It stays what it is: one process, one project, one
+device session. Whatever stands in front of it signs people in; the studio trusts that proxy and
+nobody else. Off unless `ARIADNE_HOSTED=1`, and the studio on a person's own computer is unchanged.
+
+| Variable | Meaning |
+|---|---|
+| `ARIADNE_HOSTED` | `1` turns hosted mode on. Any variable below without it stops the start, so a server that lost the switch does not come up open |
+| `ARIADNE_PROXY_SECRET` | At least 32 characters. The proxy sends it as `X-Ariadne-Proxy-Secret` |
+| `ARIADNE_BASE_PATH` | Where the proxy serves this studio, such as `/w/claims`; unset for the root |
+| `ARIADNE_PHONES` | adb serials this studio may use, separated by commas, such as `phone-1:5555` |
+| `ARIADNE_WORKSPACE` | Name shown in the top bar; optional |
+
+What the proxy has to do: sign people in, drop any `X-Ariadne-*` header a browser sent and set its
+own, pass the path on unchanged (base path included) and pass the browser's `Host` on. It sets
+`X-Ariadne-User` to who is signed in, for the top bar and the request log.
+
+- Every request without the secret gets 403, the page and its files included. A request another site
+  made with the person's cookies gets 403 on the API, from `Sec-Fetch-Site` and from an `Origin`
+  that differs from `Host`. A scheduled job has no `Origin` and passes with the secret alone.
+- The base path comes off before routing (`rewriteUrl`), so no route knows about it. The UI is built
+  with relative addresses and a `<base>` the server fills in; API addresses go through `appUrl`.
+- `/api/setup*` and `/api/diagnostics` do not exist: they describe the machine, which is not the
+  person's. **Install app** in the Device card takes their place: `POST /api/app/install?deviceId=`
+  with the APK as the body, streamed to disk, 500 MB at most, installed with `adb install -r -t`,
+  refused while recording or during Run all. When it added one app, its id goes into App id.
+- Only the phones in `ARIADNE_PHONES` are listed or opened. One reached over the network that adb has
+  lost is connected again when the list is read.
+- Recording from a finger on the phone is off, since nobody can touch it.
+- Run all from a schedule: `POST <base path>/api/suite/run` with the secret, then poll
+  `/api/suite/current`. It needs no open session, and falls back to the first of the studio's phones
+  when the one used last is gone.
+
+Proven on 2026-12-27 on macOS, behind a stand-in proxy, against an emulator reached as
+`localhost:5561`: refusals, base path, Install app, a recording, Maestro runs, and a Run all started
+with the secret alone after adb had dropped the phone. Not tried: a real sign-in proxy, a Linux
+server or container, an x86_64 emulator, or two studios sharing one adb.
+
+## 20. Later
 
 AI cleanup pass (step titles, selector hardening) with an explicit opt-in and key; voice
 narration aligned to steps; iOS simulator through the same agent-device API on macOS;
@@ -956,7 +997,7 @@ signed macOS and Windows desktop builds (the Electron app and the npm package ex
 2026-11-03, Linux tested end to end, Windows built and run under Wine); CI recipe with Maestro's `--format junit`; Maestro
 `assertScreenshot` as an opt-in hard check for screens that must not change.
 
-## 20. Conventions
+## 21. Conventions
 
 - No em dash character anywhere in code, comments, docs or commit messages. Use a comma,
   colon, or parentheses.

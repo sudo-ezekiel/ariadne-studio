@@ -8,7 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MaestroRunResult, RunMaestroOptions } from '@ariadne/core';
 import { buildServer } from '../src/server/index.ts';
-import { FakeDevice, PHONE } from './fake-device.ts';
+import { FakeDevice, PHONE, PROXIED, hostedOptions, idleTools } from './hosted-fakes.ts';
 
 let dir: string;
 let apps: FastifyInstance[] = [];
@@ -33,7 +33,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function server() {
+async function server(hosted = false) {
   const held = new Promise<void>((done) => {
     release = done;
   });
@@ -48,13 +48,14 @@ async function server() {
     uiDir: join(dir, 'no-ui'),
     session: new FakeDevice(),
     maestro: { run, findBin: () => '/opt/maestro/bin/maestro', androidHome: () => undefined, findFfmpeg: () => undefined },
+    ...(hosted ? { hosted: hostedOptions(), cloudPhones: idleTools() } : {}),
   });
   apps.push(app);
   return app;
 }
 
-async function send(app: FastifyInstance, method: 'GET' | 'POST' | 'PUT', url: string, payload?: object) {
-  const response = await app.inject({ method, url, ...(payload ? { payload } : {}) });
+async function send(app: FastifyInstance, method: 'GET' | 'POST' | 'PUT', url: string, payload?: object, headers: Record<string, string> = {}) {
+  const response = await app.inject({ method, url, headers, ...(payload ? { payload } : {}) });
   return { status: response.statusCode, body: response.headers['content-type']?.includes('json') ? response.json() : response.body };
 }
 
@@ -96,6 +97,12 @@ describe('the request log and a percent-encoded path', () => {
     const app = await server();
     await send(app, 'GET', '/%61pi/devices');
     await vi.waitFor(() => expect(studioLines()).toEqual([expect.stringMatching(/^\[studio\] GET \/%61pi\/devices 200 \d+ms$/)]));
+  });
+
+  it('names the signed-in person on that line when hosted', async () => {
+    const app = await server(true);
+    await send(app, 'GET', '/%61pi/devices', undefined, { ...PROXIED, 'x-ariadne-user': 'maria@example.gr' });
+    await vi.waitFor(() => expect(studioLines()).toEqual([expect.stringMatching(/^\[studio\] maria@example\.gr GET \/%61pi\/devices 200 \d+ms$/)]));
   });
 
   it.each([

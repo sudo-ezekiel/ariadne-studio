@@ -18,6 +18,7 @@ import type {
   TestCase,
 } from '@ariadne/core';
 import type { CaseView, CurrentCaseView, RunView, ScreenState, SnapshotNodeLite, StepView } from '../shared/api-types.ts';
+import type { Hosted } from './hosted.ts';
 import type { LogBuffer } from './log-buffer.ts';
 import type { PhoneCapture } from './phone-capture.ts';
 import type { FrameRunVideoInput } from './run-video.ts';
@@ -120,6 +121,8 @@ export type ServerState = {
   phoneStopping?: Promise<void>;
   /** Why recording from the phone stopped by itself. */
   phoneError?: string;
+  /** Set when the studio runs on a server for people who signed in elsewhere. */
+  hosted?: Hosted;
   /** The end of the studio's log, when it is running for real. */
   log?: LogBuffer;
   /** Serialises device work so overlapping clicks run one after another. */

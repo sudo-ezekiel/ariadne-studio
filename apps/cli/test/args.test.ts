@@ -201,3 +201,25 @@ describe('parseCliArgs init and .ariadne projects', () => {
     expect(defaultProjectDir(cwd)).toBe(resolve(cwd));
   });
 });
+
+describe('parseCliArgs hosted settings', () => {
+  const SECRET = 'x'.repeat(32);
+  const env = { ARIADNE_HOSTED: '1', ARIADNE_PROXY_SECRET: SECRET, ARIADNE_PHONES: 'phone-1:5555', ARIADNE_BASE_PATH: '/w/claims/' };
+
+  it('passes them to the run options and opens no browser, even with --open', () => {
+    const options = run(['--open'], env);
+    expect(options.hosted).toEqual({ proxySecret: SECRET, basePath: '/w/claims', phones: ['phone-1:5555'] });
+    expect(options.open).toBe(false);
+    expect(run([], env).open).toBe(false);
+  });
+
+  it('turns bad settings into a UsageError with the reason', () => {
+    expect(() => parseCliArgs([], { ...env, ARIADNE_PROXY_SECRET: 'short' }, cwd)).toThrow(UsageError);
+    expect(() => parseCliArgs([], { ARIADNE_PHONES: 'phone-1:5555' }, cwd)).toThrow(UsageError);
+    expect(() => parseCliArgs([], { ARIADNE_PHONES: 'phone-1:5555' }, cwd)).toThrow(/ARIADNE_HOSTED=1/);
+  });
+
+  it('has no hosted key on a person\'s own computer', () => {
+    expect(run([])).not.toHaveProperty('hosted');
+  });
+});

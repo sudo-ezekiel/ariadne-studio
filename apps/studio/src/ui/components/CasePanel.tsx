@@ -14,6 +14,7 @@ import type {
   StepView,
   SuiteView,
 } from '../../shared/api-types.ts';
+import { appUrl, useHost } from '../host.ts';
 import { BlockDropSlot, BlockPalette, BlockSteps, SetupRows, SetupStack } from './Blocks.tsx';
 import type { BlockEdit } from './block-steps.ts';
 import { BlocksTab, type BlockTabActions } from './BlocksTab.tsx';
@@ -394,6 +395,7 @@ function Composer({
   onRecord,
   onAddTestUser,
 }: Pick<Props, 'project' | 'draft' | 'onDraftChange' | 'nameFocus' | 'appId' | 'busy' | 'sessionOpen' | 'onRecord' | 'onAddTestUser'>) {
+  const { hosted } = useHost();
   const nameInput = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
@@ -453,7 +455,7 @@ function Composer({
         <span className="hint">
           {sessionOpen
             ? 'Then use the app on the screen. Every tap, typed text, scroll and Back becomes a step; Check records that something is visible.'
-            : 'Connect a device first, in Device above. Device setup explains how.'}
+            : `Connect a device first, in Device above.${hosted ? '' : ' Device setup explains how.'}`}
         </span>
       </div>
 
@@ -648,8 +650,8 @@ function Thumb({ url, index }: { url: string; index: number }) {
   const [missing, setMissing] = useState<string | null>(null);
   if (missing === url) return <span className="thumb thumb-waiting" role="img" aria-label={`Screen after step ${index}, not taken yet`} />;
   return (
-    <a href={url} target="_blank" rel="noreferrer">
-      <img className="thumb" src={url} alt={`Screen after step ${index}`} onError={() => setMissing(url)} />
+    <a href={appUrl(url)} target="_blank" rel="noreferrer">
+      <img className="thumb" src={appUrl(url)} alt={`Screen after step ${index}`} onError={() => setMissing(url)} />
     </a>
   );
 }

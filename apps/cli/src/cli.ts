@@ -95,6 +95,7 @@ async function run(options: RunOptions): Promise<number | undefined> {
       port: options.port,
       host: options.host,
       sessionName: options.sessionName,
+      ...(options.hosted ? { hosted: options.hosted } : {}),
       ...(existsSync(bundledUi) ? { uiDir: bundledUi } : {}),
       ...(existsSync(bundledVideoAssets) ? { videoAssetsDir: bundledVideoAssets } : {}),
     });
@@ -130,6 +131,7 @@ async function run(options: RunOptions): Promise<number | undefined> {
   console.log('');
   console.log(`  Ariadne Studio is running at ${studio.url}`);
   console.log(`  Project: ${studio.projectDir}`);
+  if (options.hosted) console.log(`  Hosted: answers only to its proxy, under ${options.hosted.basePath || '/'}`);
   console.log('');
   console.log('  Press Ctrl+C to stop.');
   console.log('');

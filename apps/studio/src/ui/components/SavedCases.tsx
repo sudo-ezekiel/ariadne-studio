@@ -3,6 +3,7 @@ import { suiteOrder } from '@ariadne/core/suite';
 import { appVersionText } from '@ariadne/core/tested-on';
 import type { CaseListItem, SuiteView } from '../../shared/api-types.ts';
 import { api, type EvidenceDetails } from '../api.ts';
+import { appUrl } from '../host.ts';
 import { count, formatDate } from './format.ts';
 
 type Props = {
@@ -172,7 +173,7 @@ function SuiteBar({ suite, busy, cases, evidencePack, onRunAll, onStopSuite }: P
       {suite && !running && (
         <div>
           Last Run all {suite.status === 'stopped' ? 'stopped' : suite.passed ? 'passed' : 'failed'}: {summary || 'nothing ran'}.{' '}
-          <a href={suite.reportUrl} target="_blank" rel="noreferrer">
+          <a href={appUrl(suite.reportUrl)} target="_blank" rel="noreferrer">
             Report
           </a>{' '}
           {evidencePack && (

@@ -1,3 +1,4 @@
+export * from './device/cloud-phone.ts';
 export * from './device/hidden-screen.ts';
 export * from './device/hit-test.ts';
 export * from './device/phone-input.ts';

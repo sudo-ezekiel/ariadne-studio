@@ -2,7 +2,7 @@
 // so that importing the server (tests, the CLI bundle) never starts one.
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_PORT, startStudio } from './index.ts';
+import { DEFAULT_PORT, hostedFromEnv, startStudio } from './index.ts';
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -18,8 +18,10 @@ async function main(): Promise<void> {
   const projectDir = projectDirFromArgs();
   // A second studio on the same machine needs its own agent-device session.
   const sessionName = process.env.ARIADNE_SESSION_NAME?.trim() || 'studio';
+  const hosted = hostedFromEnv(process.env);
   const studio = await startStudio({
     projectDir,
+    ...(hosted ? { hosted } : {}),
     sessionName,
     port: Number(process.env.PORT ?? DEFAULT_PORT),
     host: process.env.HOST ?? '127.0.0.1',

@@ -10,6 +10,7 @@ import {
   type DeviceInfo,
   type EditRequest,
   type FileContent,
+  type HostInfo,
   type PhoneStatus,
   type ProjectInfo,
   type ScreenState,
@@ -29,6 +30,7 @@ import { SetupDialog } from './components/SetupDialog.tsx';
 import { actsOnPhone } from './components/step-marks.ts';
 import { Toasts, type Toast } from './components/Toasts.tsx';
 import { TopBar } from './components/TopBar.tsx';
+import { HostContext } from './host.ts';
 import { useTheme } from './theme.ts';
 
 const HIGHLIGHT_MS = 1000;
@@ -78,7 +80,11 @@ export function App() {
   const [nameFocus, setNameFocus] = useState(0);
   const [setupOpen, setSetupOpen] = useState(false);
   const [phone, setPhone] = useState<PhoneStatus>(PHONE_OFF);
-  const [followPhone, setFollowPhoneChoice] = useState(readFollowPhone);
+  const [followPhoneChoice, setFollowPhoneChoice] = useState(readFollowPhone);
+  /** Unknown until the server says; nothing may count on either answer before that. */
+  const [host, setHost] = useState<HostInfo | null>(null);
+  // Nobody can touch a phone that runs on a server.
+  const followPhone = host?.hosted === false && followPhoneChoice;
   const [openedFile, setOpenedFile] = useState<FileContent | null>(null);
   const [filesOpen, toggleFiles] = useFilesOpen();
   const { choice: themeChoice, theme, setChoice: setThemeChoice } = useTheme();
@@ -123,7 +129,15 @@ export function App() {
 
   useEffect(() => {
     void run('Loading', async () => {
-      const [info, sessionInfo, active, lastSuite, phoneNow] = await Promise.all([api.project(), api.session(), api.currentCase(), api.currentSuite(), api.phone()]);
+      const [hostNow, info, sessionInfo, active, lastSuite, phoneNow] = await Promise.all([
+        api.host(),
+        api.project(),
+        api.session(),
+        api.currentCase(),
+        api.currentSuite(),
+        api.phone(),
+      ]);
+      setHost(hostNow);
       setPhone(phoneNow);
       setProject(info);
       setAppId(info.appId);
@@ -138,6 +152,7 @@ export function App() {
       const preferred = sessionInfo.deviceId ?? info.lastDeviceId;
       if (preferred && list.some((device) => device.id === preferred)) setDeviceId(preferred);
       if (sessionInfo.open) setScreen(await api.screen().catch(() => null));
+      if (hostNow.hosted) return;
       const setup = await api.setup().catch(() => null);
       if (setup && opensByItself(setup, sessionInfo.open, info.lastDeviceId)) setSetupOpen(true);
     });
@@ -341,6 +356,15 @@ export function App() {
       setScreen(next);
       setSession(await api.session());
       setProject(await api.project());
+    });
+
+  const installApp = (apk: File) =>
+    run('Installing the app', async () => {
+      const { appId: installed } = await api.installApp(deviceId, apk);
+      if (installed) setAppId(installed);
+      toast(installed ? `Installed ${installed}. Press Connect to open it.` : `Installed ${apk.name}.`, 'info');
+      // The screen of a connected phone may have been the app that was just replaced.
+      if (session.open) setScreen(await api.refreshScreen());
     });
 
   const close = () =>
@@ -682,9 +706,9 @@ export function App() {
   // Installs on a real phone ask on its own screen, and the prompt closes by itself within seconds.
   const device = devices.find((item) => item.id === (session.deviceId ?? deviceId));
   const realPhone = device !== undefined && device.kind !== 'emulator';
-  const phonePrompt = !realPhone ? null : busy === 'Connecting' ? 'connect' : busy?.startsWith('Run') || suiteRunning ? 'run' : null;
+  const phonePrompt = !realPhone || host?.hosted ? null : busy === 'Connecting' ? 'connect' : busy?.startsWith('Run') || suiteRunning ? 'run' : null;
 
-  return (
+  const page = (
     <div className="app">
       <TopBar
         session={session}
@@ -755,6 +779,7 @@ export function App() {
             onOpen={() => void open()}
             onClose={() => void close()}
             onOpenSetup={() => setSetupOpen(true)}
+            onInstallApp={(apk) => void installApp(apk)}
           />
           <CasePanel
             tab={tab}
@@ -849,18 +874,24 @@ export function App() {
       </main>
       {project && (
         <footer className="footer">
-          Project {project.dir} · {project.cases.length} {project.cases.length === 1 ? 'case' : 'cases'} · flows go to {project.paths.flows}
+          {/* The folders are the server's when hosted, and say nothing to the person here. */}
+          {host?.hosted ? '' : `Project ${project.dir} · `}
+          {project.cases.length} {project.cases.length === 1 ? 'case' : 'cases'}
+          {host?.hosted ? '' : ` · flows go to ${project.paths.flows}`}
         </footer>
       )}
-      <SetupDialog
-        open={setupOpen}
-        onClose={() => {
-          setSetupOpen(false);
-          void loadDevices().catch(() => undefined);
-        }}
-        onDevicesChanged={() => void loadDevices().catch(() => undefined)}
-      />
+      {!host?.hosted && (
+        <SetupDialog
+          open={setupOpen}
+          onClose={() => {
+            setSetupOpen(false);
+            void loadDevices().catch(() => undefined);
+          }}
+          onDevicesChanged={() => void loadDevices().catch(() => undefined)}
+        />
+      )}
       <Toasts toasts={toasts} onDismiss={(id) => setToasts((current) => current.filter((item) => item.id !== id))} />
     </div>
   );
+  return <HostContext.Provider value={host ?? { hosted: false }}>{page}</HostContext.Provider>;
 }

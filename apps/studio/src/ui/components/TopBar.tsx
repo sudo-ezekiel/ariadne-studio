@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SessionInfo } from '../../shared/api-types.ts';
+import { appUrl, useHost } from '../host.ts';
 import type { Theme, ThemeChoice } from '../theme.ts';
 import { GearIcon, MoonIcon, SidebarIcon, SunIcon } from './Icons.tsx';
 import { Logo } from './Logo.tsx';
@@ -44,6 +45,7 @@ function SettingsMenu({
   Props,
   'themeChoice' | 'onThemeChoice' | 'onOpenSetup' | 'runVideo' | 'videoHasSteps' | 'onRunVideo' | 'evidencePack' | 'onEvidencePack' | 'followPhone' | 'onFollowPhone'
 >) {
+  const { hosted } = useHost();
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
@@ -78,24 +80,26 @@ function SettingsMenu({
       </button>
       {open && (
         <div className="menu" role="menu">
-          <button
-            type="button"
-            role="menuitem"
-            className="menu-item"
-            onClick={() => {
-              setOpen(false);
-              onOpenSetup();
-            }}
-          >
-            Device setup
-            <span className="menu-item-hint">Check adb, Maestro and Java, start an emulator</span>
-          </button>
+          {!hosted && (
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false);
+                onOpenSetup();
+              }}
+            >
+              Device setup
+              <span className="menu-item-hint">Check adb, Maestro and Java, start an emulator</span>
+            </button>
+          )}
           <label className="menu-check">
             <input type="checkbox" checked={runVideo} onChange={(event) => onRunVideo(event.target.checked)} />
             <span>
               Keep a video of each run
-              <span className="menu-item-hint">The steps beside the phone. It stays on this computer and shows whatever is on the screen.</span>
-              {!videoHasSteps && <span className="menu-item-hint">Install ffmpeg to see the steps; without it the video shows only the phone.</span>}
+              <span className="menu-item-hint">The steps beside the phone. It stays {hosted ? 'in this workspace' : 'on this computer'} and shows whatever is on the screen.</span>
+              {!videoHasSteps && !hosted && <span className="menu-item-hint">Install ffmpeg to see the steps; without it the video shows only the phone.</span>}
             </span>
           </label>
           <label className="menu-check">
@@ -105,13 +109,15 @@ function SettingsMenu({
               <span className="menu-item-hint">A test results report to print or save as PDF, for whoever accepts the release.</span>
             </span>
           </label>
-          <label className="menu-check">
-            <input type="checkbox" checked={followPhone} onChange={(event) => onFollowPhone(event.target.checked)} />
-            <span>
-              Record what I do on the phone itself
-              <span className="menu-item-hint">While you record, taps and typing on the phone become steps too. Ariadne reads what a field says, never which keys you pressed.</span>
-            </span>
-          </label>
+          {!hosted && (
+            <label className="menu-check">
+              <input type="checkbox" checked={followPhone} onChange={(event) => onFollowPhone(event.target.checked)} />
+              <span>
+                Record what I do on the phone itself
+                <span className="menu-item-hint">While you record, taps and typing on the phone become steps too. Ariadne reads what a field says, never which keys you pressed.</span>
+              </span>
+            </label>
+          )}
           <div className="menu-section" role="group" aria-label="Appearance">
             <span className="menu-label">Appearance</span>
             <span className="segmented">
@@ -137,6 +143,8 @@ function SettingsMenu({
 
 export function TopBar(props: Props) {
   const { session, busy, theme } = props;
+  const host = useHost();
+  const whose = host.hosted ? [host.workspace, host.user].filter(Boolean).join(' · ') : '';
   const status = busy
     ? `${busy}...`
     : session.open
@@ -145,11 +153,16 @@ export function TopBar(props: Props) {
   const next: Theme = theme === 'dark' ? 'light' : 'dark';
   return (
     <header className="topbar">
-      <a className="brand" href="/" aria-label="Ariadne">
+      <a className="brand" href={appUrl('/')} aria-label="Ariadne">
         <Logo />
         <span className="brand-name">Ariadne</span>
         <span className="brand-sub">Studio</span>
       </a>
+      {whose && (
+        <span className="workspace-name" title={whose}>
+          {whose}
+        </span>
+      )}
       <span className={`status ${session.open ? 'status-on' : ''} ${busy ? 'status-busy' : ''}`} title={status}>
         <span className="status-dot" aria-hidden="true" />
         <span className="status-text">{status}</span>

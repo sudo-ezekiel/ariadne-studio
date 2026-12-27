@@ -1,18 +1,32 @@
 import { existsSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { readFile, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
-import { DeviceSession, ProjectStore, androidHome, findMaestro, phoneInputTools, runMaestro, type PhoneInputTools } from '@ariadne/core';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyServerOptions } from 'fastify';
+import {
+  DeviceSession,
+  ProjectStore,
+  androidHome,
+  cloudPhoneTools,
+  findMaestro,
+  phoneInputTools,
+  runMaestro,
+  type CloudPhoneTools,
+  type PhoneInputTools,
+} from '@ariadne/core';
+import { registerAppInstallRoute } from './app-install.ts';
 import { stopPhoneCapture } from './phone-capture.ts';
 import { registerDiagnosticsRoutes } from './diagnostics.ts';
+import { fromOwnPage, fromProxy, hostInfo, lacksSlash, pageUnder, pathWithin, userOf, type HostedOptions } from './hosted.ts';
 import { asksForApi, fromThisComputer, routeOf } from './local-only.ts';
 import { captureLog, type LogBuffer } from './log-buffer.ts';
 import { registerRoutes } from './routes.ts';
 import { findFfmpeg, frameRunVideo } from './run-video.ts';
 import { defaultSetupTools, registerSetupRoutes, type SetupTools } from './setup.ts';
 import { createState, type DeviceLike, type MaestroTools } from './state.ts';
+
+export { HostedSettingsError, hostedFromEnv, type HostedOptions } from './hosted.ts';
 
 export const DEFAULT_PORT = 4711;
 
@@ -33,6 +47,10 @@ export type BuildServerOptions = {
   setup?: Partial<SetupTools>;
   /** Replaces what recording from the phone asks of adb, for tests. */
   phoneTools?: Partial<PhoneInputTools>;
+  /** Set when the studio runs on a server behind a proxy that signs people in; see hosted.ts. */
+  hosted?: HostedOptions;
+  /** Replaces what a hosted studio asks of adb, for tests. */
+  cloudPhones?: Partial<CloudPhoneTools>;
   /** The version a diagnostics report names; the CLI and the desktop app pass their own. */
   appVersion?: string;
   /** Where the end of the studio's log is kept, for a diagnostics report. */
@@ -60,10 +78,27 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
   };
   const state = await createState(project, session, maestro, { ...phoneInputTools, ...options.phoneTools });
   if (options.log) state.log = options.log;
-  const app = Fastify({ logger: false, bodyLimit: 1024 * 1024 });
+  const { hosted } = options;
+  if (hosted) state.hosted = { ...hosted, tools: { ...cloudPhoneTools, ...options.cloudPhones } };
+  const serverOptions: FastifyServerOptions = { logger: false, bodyLimit: 1024 * 1024 };
+  // Every route below is written for the root, so a base path comes off before routing.
+  if (hosted?.basePath) serverOptions.rewriteUrl = (request) => pathWithin(hosted.basePath, request.url ?? '/') ?? '/';
+  const app = Fastify(serverOptions);
 
   const listenHost = options.listenHost ?? '127.0.0.1';
   app.addHook('onRequest', async (request, reply) => {
+    if (hosted) {
+      // Everything, the page included: whoever gets here without the proxy has not signed in.
+      if (!fromProxy(request.headers, hosted.proxySecret)) {
+        return reply.status(403).send({ error: { code: 'NOT_THE_PROXY', message: 'Open Ariadne through the address you were given.' } });
+      }
+      if (pathWithin(hosted.basePath, request.originalUrl) === undefined) {
+        return reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'There is nothing at this address.' } });
+      }
+      if (lacksSlash(hosted.basePath, request.originalUrl)) return reply.redirect(`${hosted.basePath}/`, 308);
+      if (!asksForApi(request) || fromOwnPage(request.headers)) return;
+      return reply.status(403).send({ error: { code: 'ANOTHER_SITE', message: 'This request came from another site.' } });
+    }
     if (!asksForApi(request) || fromThisComputer(request.headers, listenHost)) return;
     return reply.status(403).send({ error: { code: 'NOT_THIS_COMPUTER', message: 'This request did not come from Ariadne on this computer.' } });
   });
@@ -74,24 +109,39 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
     const route = routeOf(request);
     if (['/api/screen/image', '/api/screen/refresh', '/api/evidence/', '/api/runs/'].some((quiet) => route.startsWith(quiet))) return;
     if (!asksForApi(request)) return;
+    const user = hosted ? userOf(request.headers) : undefined;
     console.log(
-      `[studio] ${request.method} ${request.url} ${reply.statusCode} ${Math.round(reply.elapsedTime)}ms`,
+      `[studio] ${user ? `${user} ` : ''}${request.method} ${request.url} ${reply.statusCode} ${Math.round(reply.elapsedTime)}ms`,
     );
   });
 
   registerRoutes(app, state);
-  const setup = { ...defaultSetupTools(maestro.androidHome, maestro.findBin), ...options.setup };
-  registerSetupRoutes(app, setup);
-  registerDiagnosticsRoutes(app, state, { appVersion: options.appVersion ?? 'development', setup });
+  app.get('/api/host', async (request) => hostInfo(hosted, request.headers));
+  if (state.hosted) {
+    // Device setup and the diagnostics report describe the machine, which here is the server and not the person's own.
+    registerAppInstallRoute(app, state, state.hosted);
+  } else {
+    const setup = { ...defaultSetupTools(maestro.androidHome, maestro.findBin), ...options.setup };
+    registerSetupRoutes(app, setup);
+    registerDiagnosticsRoutes(app, state, { appVersion: options.appVersion ?? 'development', setup });
+  }
 
   const uiDir = options.uiDir ?? uiDist;
   if (existsSync(uiDir)) {
+    // Under a base path the page has to say so, or the browser would look for its files at the root.
+    const page = hosted?.basePath ? pageUnder(hosted.basePath, await readFile(join(uiDir, 'index.html'), 'utf8')) : undefined;
+    const sendPage = (reply: FastifyReply) =>
+      page === undefined ? reply.sendFile('index.html') : reply.type('text/html; charset=utf-8').header('cache-control', 'no-cache').send(page);
     await app.register(fastifyStatic, { root: uiDir, prefix: '/' });
+    if (page !== undefined) {
+      app.get('/', async (_request, reply) => sendPage(reply));
+      app.get('/index.html', async (_request, reply) => sendPage(reply));
+    }
     app.setNotFoundHandler((request, reply) => {
       if (request.url.startsWith('/api/')) {
         return reply.status(404).send({ error: { code: 'NOT_FOUND', message: `No route ${request.url}` } });
       }
-      return reply.sendFile('index.html');
+      return sendPage(reply);
     });
   }
 

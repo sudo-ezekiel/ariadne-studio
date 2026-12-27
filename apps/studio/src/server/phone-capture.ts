@@ -674,6 +674,7 @@ export function registerPhoneRoutes(app: FastifyInstance, state: ServerState): v
   app.post('/api/phone/prepare', async (request): Promise<PhonePrepareResponse> => {
     const deviceId = (request.body as { deviceId?: unknown } | undefined)?.deviceId;
     if (typeof deviceId !== 'string' || !deviceId.trim()) throw new HttpError(400, 'BAD_REQUEST', 'Expected the "deviceId" of a phone.');
+    if (state.hosted && !state.hosted.phones.includes(deviceId)) throw new HttpError(404, 'UNKNOWN_PHONE', 'That phone is not part of this workspace.');
     await stopPhoneCapture(state);
     return enqueue(state, async () => {
       const before = await state.phoneTools.xiaomi(deviceId);

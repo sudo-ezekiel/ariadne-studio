@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileContent, FileEntry, ProjectInfo } from '../../shared/api-types.ts';
 import { api } from '../api.ts';
+import { appUrl } from '../host.ts';
 import { ChevronIcon, CrossIcon, FileIcon, FolderIcon, RefreshIcon } from './Icons.tsx';
 
 const STORAGE_KEY = 'ariadne-files';
@@ -138,7 +139,7 @@ export function FileView({ file }: { file: FileContent }) {
       <p className="path">{file.path} · read only</p>
       {file.kind === 'text' && file.truncated && <p className="hint">This is the start of the file; it is too long to show in full.</p>}
       {file.kind === 'text' && <pre className="yaml file-text">{file.text || 'This file is empty.'}</pre>}
-      {file.kind === 'image' && <img className="file-image" src={file.url} alt={file.name} />}
+      {file.kind === 'image' && <img className="file-image" src={appUrl(file.url)} alt={file.name} />}
       {file.kind === 'other' && <p className="hint">This file cannot be shown here ({sizeLabel(file.size)}).</p>}
     </div>
   );

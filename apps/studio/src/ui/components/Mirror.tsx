@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { resolveNodeAt, type Point, type Rect } from '@ariadne/core/hit-test';
 import type { PhoneKey, ScreenOrientation, ScrollDirection } from '@ariadne/core/types';
 import type { PhoneStatus, ScreenState, SnapshotNodeLite } from '../../shared/api-types.ts';
+import { appUrl, useHost } from '../host.ts';
 import { RefreshIcon } from './Icons.tsx';
 import { count } from './format.ts';
 import { classifyPointer, distance, DRAG_PX } from './gestures.ts';
@@ -192,7 +193,16 @@ function PhonePrompt({ when }: { when: 'connect' | 'run' }) {
 }
 
 function EmptyScreen({ sessionOpen, devicesFound, onOpenSetup }: Pick<Props, 'sessionOpen' | 'devicesFound' | 'onOpenSetup'>) {
+  const { hosted } = useHost();
   if (sessionOpen) return <div className="mirror-empty">Waiting for the first screen.</div>;
+  if (!devicesFound && hosted) {
+    return (
+      <div className="mirror-empty">
+        <strong>The phone is not answering.</strong>
+        <span>It may be starting. Reload the device list on the right in a minute.</span>
+      </div>
+    );
+  }
   if (!devicesFound) {
     return (
       <div className="mirror-empty">
@@ -208,9 +218,11 @@ function EmptyScreen({ sessionOpen, devicesFound, onOpenSetup }: Pick<Props, 'se
     <div className="mirror-empty">
       <strong>Connect to see the screen here.</strong>
       <span>Pick the device and the app id on the right, then press Connect.</span>
-      <button type="button" className="link link-on-dark" onClick={onOpenSetup}>
-        Device not listed? Set up a device
-      </button>
+      {!hosted && (
+        <button type="button" className="link link-on-dark" onClick={onOpenSetup}>
+          Device not listed? Set up a device
+        </button>
+      )}
     </div>
   );
 }
@@ -437,7 +449,7 @@ export function Mirror(props: Props) {
                 setMenu({ at: { x: event.clientX, y: event.clientY }, point: toViewport(event, screen), typing: sending.current });
               }}
             >
-              <img src={screen.imageUrl} alt="Device screen" draggable={false} />
+              <img src={appUrl(screen.imageUrl)} alt="Device screen" draggable={false} />
               {screen.secure && <SecureElements screen={screen} />}
               {hover?.rect && !busy && (
                 <div className={`outline ${looking ? 'outline-expect' : 'outline-hover'}`} style={boxStyle(hover.rect, screen)} />

@@ -23,6 +23,7 @@ import {
   type DraftStep,
   type Field,
 } from './block-steps.ts';
+import { savedPlace, useHost } from '../host.ts';
 import { BlockSettings } from './BlockSettings.tsx';
 import { MarkCell } from './Mark.tsx';
 import { markOfMaestroStep } from './step-marks.ts';
@@ -286,6 +287,7 @@ type SettingProps = {
 
 /** One thing a case can choose, and whether it has a value to fall back on. */
 function SettingRow({ name, fixed, saved, disabled, onSave }: SettingProps) {
+  const host = useHost();
   const [value, setValue] = useState('');
   const secret = isSecretName(name);
   return (
@@ -294,7 +296,7 @@ function SettingRow({ name, fixed, saved, disabled, onSave }: SettingProps) {
       {fixed ? (
         <span className="hint">The block's file sets this, so a case cannot change it.</span>
       ) : saved ? (
-        <span className="hint">Has a saved value on this computer. A case can pick another.</span>
+        <span className="hint">Has a saved value {savedPlace(host)}. A case can pick another.</span>
       ) : (
         // A div, not a form: this sits beside the Enter key of the fields above.
         <div className="draft-field">

@@ -50,6 +50,7 @@ import {
   sendPng,
   writeChainFlows,
 } from './common.ts';
+import { usableDevices } from './hosted.ts';
 import { enqueue, suiteRunning, toRunView, type ServerState } from './state.ts';
 
 type RunOptions = {
@@ -342,8 +343,11 @@ export async function runPrefixWithMaestro(state: ServerState, prefix: MaestroPr
 /** The device a replay runs on: the open session's, else the last one used, else the case's. */
 async function replayDevice(state: ServerState, fallback?: string): Promise<string> {
   const settings = await state.project.readSettings();
-  const deviceId = state.session.deviceId ?? settings.lastDeviceId ?? fallback;
-  if (!deviceId || !(await state.session.listDevices()).some((device) => device.id === deviceId)) {
+  const devices = await usableDevices(state);
+  const wanted = state.session.deviceId ?? settings.lastDeviceId ?? fallback;
+  // A scheduled Run all on a server has nobody to pick a phone, and the one used last may be gone.
+  const deviceId = state.hosted && !devices.some((device) => device.id === wanted) ? (devices[0]?.id ?? wanted) : wanted;
+  if (!deviceId || !devices.some((device) => device.id === deviceId)) {
     throw new HttpError(400, 'NO_DEVICE', `Device ${deviceId ?? '(none)'} is not connected. Boot or connect it, then try again.`);
   }
   return deviceId;

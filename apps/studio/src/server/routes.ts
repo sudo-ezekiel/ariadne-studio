@@ -84,6 +84,7 @@ import {
 import { registerEvidenceRoutes } from './evidence.ts';
 import { registerExportRoutes } from './exports.ts';
 import { registerFileRoutes } from './files.ts';
+import { usableDevices } from './hosted.ts';
 import { asksForApi, routeOf } from './local-only.ts';
 import { registerPhoneRoutes, stopPhoneCapture, type PhoneCapture } from './phone-capture.ts';
 import { registerReplayRoutes, runPrefixWithMaestro } from './replay.ts';
@@ -518,7 +519,7 @@ export function registerRoutes(app: FastifyInstance, state: ServerState): void {
     return projectInfo(state);
   });
 
-  app.get('/api/devices', async () => state.session.listDevices());
+  app.get('/api/devices', async () => usableDevices(state));
 
   app.get('/api/session', async (): Promise<SessionInfo> => ({
     open: state.session.isOpen,
@@ -531,6 +532,9 @@ export function registerRoutes(app: FastifyInstance, state: ServerState): void {
     const appId = readString(request.body, 'appId').trim();
     if (state.recorder?.active) {
       throw new HttpError(409, 'CASE_ACTIVE', 'Finish or discard the current case before opening another app.');
+    }
+    if (state.hosted && !state.hosted.phones.includes(deviceId)) {
+      throw new HttpError(404, 'UNKNOWN_PHONE', 'That phone is not part of this workspace.');
     }
     return enqueue(state, async () => {
       if (state.session.isOpen && state.session.deviceId !== deviceId) await state.session.close();

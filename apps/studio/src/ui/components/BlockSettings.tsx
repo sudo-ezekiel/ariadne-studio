@@ -5,6 +5,7 @@
 import { useState } from 'react';
 import { isSecretName, reference, referencedKey, testUserPrefix, testUsers } from '@ariadne/core/block-values';
 import type { BlockSummary } from '../../shared/api-types.ts';
+import { savedPlace, useHost } from '../host.ts';
 
 type Values = Record<string, string> | undefined;
 
@@ -94,8 +95,9 @@ function EachValue({ settable, values, envKeys, disabled, onChange }: { settable
   );
 }
 
-/** Name a test user and give a value for each setting; saved to .env on this computer. */
+/** Name a test user and give a value for each setting; saved to the project's .env. */
 function NewTestUser({ settable, disabled, onSave, onCancel }: { settable: string[]; disabled: boolean; onSave: (name: string, values: Record<string, string>) => void; onCancel: () => void }) {
+  const host = useHost();
   const [name, setName] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const prefix = testUserPrefix(name);
@@ -131,7 +133,7 @@ function NewTestUser({ settable, disabled, onSave, onCancel }: { settable: strin
         </label>
       ))}
       <p className="hint">
-        Saved in this project's .env file on this computer, as{' '}
+        Saved in this project's .env file {savedPlace(host)}, as{' '}
         {settable.map((variable) => `${prefix ?? 'NAME'}_${variable}`).join(' and ')}. Cases only store the name, never the values.
       </p>
       <div className="case-actions">
