@@ -1,6 +1,6 @@
 import { copyFile, mkdir, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
   MAESTRO_KEY_OF,
   Recorder,
@@ -84,6 +84,7 @@ import {
 import { registerEvidenceRoutes } from './evidence.ts';
 import { registerExportRoutes } from './exports.ts';
 import { registerFileRoutes } from './files.ts';
+import { asksForApi, routeOf } from './local-only.ts';
 import { registerPhoneRoutes, stopPhoneCapture, type PhoneCapture } from './phone-capture.ts';
 import { registerReplayRoutes, runPrefixWithMaestro } from './replay.ts';
 import {
@@ -473,15 +474,15 @@ export function registerRoutes(app: FastifyInstance, state: ServerState): void {
   // While Run all holds the device, anything that would change the device or
   // the cases waits for it to end; reading stays possible.
   app.addHook('preHandler', async (request) => {
-    if (!suiteRunning(state) || request.method === 'GET' || request.url.startsWith('/api/suite/stop')) return;
-    if (!request.url.startsWith('/api/')) return;
+    if (!suiteRunning(state) || request.method === 'GET' || routeOf(request) === '/api/suite/stop') return;
+    if (!asksForApi(request)) return;
     throw new HttpError(409, 'SUITE_RUNNING', 'Run all is running. Wait for it to finish, or stop it.');
   });
 
   // The phone and the screen here are both ways in. Before the screen here adds a step, what was
   // typed on the phone becomes its step, and the phone is followed afresh after it.
-  const actsOnScreen = (request: { method: string; url: string }) =>
-    request.method === 'POST' && (request.url.startsWith('/api/action/') || SCREEN_STEP_ROUTES.some((route) => request.url.startsWith(route)));
+  const actsOnScreen = (request: FastifyRequest) =>
+    request.method === 'POST' && (routeOf(request).startsWith('/api/action/') || SCREEN_STEP_ROUTES.includes(routeOf(request)));
   // Only a request the phone yielded to hands it back, and to the same capture: one refused
   // before that, or answered after the capture was replaced, must not end another's hand-off.
   const yielded = new WeakMap<object, PhoneCapture>();
