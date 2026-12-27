@@ -7,7 +7,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { DeviceSession, ProjectStore, androidHome, findMaestro, phoneInputTools, runMaestro, type PhoneInputTools } from '@ariadne/core';
 import { stopPhoneCapture } from './phone-capture.ts';
 import { registerDiagnosticsRoutes } from './diagnostics.ts';
-import { fromThisComputer } from './local-only.ts';
+import { asksForApi, fromThisComputer, routeOf } from './local-only.ts';
 import { captureLog, type LogBuffer } from './log-buffer.ts';
 import { registerRoutes } from './routes.ts';
 import { findFfmpeg, frameRunVideo } from './run-video.ts';
@@ -64,16 +64,16 @@ export async function buildServer(options: BuildServerOptions): Promise<FastifyI
 
   const listenHost = options.listenHost ?? '127.0.0.1';
   app.addHook('onRequest', async (request, reply) => {
-    if (!request.url.startsWith('/api/') || fromThisComputer(request.headers, listenHost)) return;
+    if (!asksForApi(request) || fromThisComputer(request.headers, listenHost)) return;
     return reply.status(403).send({ error: { code: 'NOT_THIS_COMPUTER', message: 'This request did not come from Ariadne on this computer.' } });
   });
 
   // One line per request with timing; device actions take seconds, so this is
   // the first place to look when the studio feels slow.
   app.addHook('onResponse', async (request, reply) => {
-    if (request.url.startsWith('/api/screen/image') || request.url.startsWith('/api/screen/refresh') || request.url.startsWith('/api/evidence/')) return;
-    if (request.url.startsWith('/api/runs/')) return;
-    if (!request.url.startsWith('/api/')) return;
+    const route = routeOf(request);
+    if (['/api/screen/image', '/api/screen/refresh', '/api/evidence/', '/api/runs/'].some((quiet) => route.startsWith(quiet))) return;
+    if (!asksForApi(request)) return;
     console.log(
       `[studio] ${request.method} ${request.url} ${reply.statusCode} ${Math.round(reply.elapsedTime)}ms`,
     );

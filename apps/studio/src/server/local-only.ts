@@ -18,6 +18,22 @@ export function isLoopback(listenHost: string): boolean {
 
 type Headers = { host?: string | undefined; origin?: string | undefined; 'sec-fetch-site'?: string | string[] | undefined };
 
+type Routed = { url: string; routeOptions: { url?: string | undefined } };
+
+/**
+ * The route a request reached, such as /api/cases/:caseId, else its path as
+ * sent. The router decodes a path before it looks for a route, so to it
+ * /%61pi/project is /api/project. A check that compares request.url misses that.
+ */
+export function routeOf(request: Routed): string {
+  return request.routeOptions.url ?? request.url;
+}
+
+/** True for a request to the API, whether or not the API has such a route. */
+export function asksForApi(request: Routed): boolean {
+  return request.url.startsWith('/api/') || routeOf(request).startsWith('/api/');
+}
+
 /**
  * False for a request made by another site. `listenHost` is the address the
  * server listens on: someone who passed --host on purpose reaches it by another

@@ -1184,6 +1184,18 @@ describe('a finger on the phone while the screen here is acting', () => {
     };
   }
 
+  // The router decodes a path before it finds a route, so these are the same actions.
+  it.each(['/api/action/back', '/api/%61ction/back', '/%61pi/action/back'])('has the phone yield to POST %s and hands it back once answered', async (url) => {
+    const r = await rig();
+    await startPhone(r);
+    const yielded = vi.spyOn(PhoneCapture.prototype, 'yieldToScreen');
+    const acted = vi.spyOn(PhoneCapture.prototype, 'screenActed');
+    expect((await call(r, 'POST', url)).status).toBe(200);
+    expect(yielded).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(acted).toHaveBeenCalledTimes(1));
+    expect(acted.mock.contexts[0]).toBe(yielded.mock.contexts[0]);
+  });
+
   it('writes a touch made while the screen here waits on an earlier touch before the screen\'s own step', async () => {
     const r = await rig();
     await startPhone(r);

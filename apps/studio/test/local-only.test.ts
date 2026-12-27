@@ -226,6 +226,32 @@ describe('the server', () => {
     expect(response.statusCode).toBe(403);
   });
 
+  // The router decodes a path before matching it, so an encoded "api" reaches the same route.
+  it.each([
+    ['another site as Origin', { origin: 'https://evil.example' }],
+    ['a rebound Host', { host: 'evil.example:4711' }],
+  ])('refuses a percent-encoded API path from %s and does not touch the device', async (_name, headers) => {
+    const { app, device } = await server();
+    await app.inject({ method: 'POST', url: '/api/session/open', payload: { deviceId: 'R58M123', appId: 'com.example' } });
+    device.calls.length = 0;
+    const requests = [
+      { method: 'GET', url: '/%61pi/devices' },
+      { method: 'GET', url: '/a%70i/project' },
+      { method: 'POST', url: '/%61pi/action/back' },
+    ] as const;
+    for (const { method, url } of requests) {
+      const response = await app.inject({ method, url, headers });
+      expect(await refused(response), url).toMatchObject(REFUSED);
+    }
+    expect(device.calls).toEqual([]);
+  });
+
+  it('answers the same percent-encoded path for this computer, so it does reach the route', async () => {
+    const { app, device } = await server();
+    expect((await app.inject({ method: 'GET', url: '/%61pi/devices' })).statusCode).toBe(200);
+    expect(device.calls).toEqual(['listDevices']);
+  });
+
   it('refuses every method on an API path, such as an OPTIONS preflight from another site', async () => {
     const { app } = await server();
     const response = await app.inject({ method: 'OPTIONS', url: '/api/action/back', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } });

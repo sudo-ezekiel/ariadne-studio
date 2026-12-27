@@ -51,6 +51,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A step recorded from the phone shows an empty frame until its screenshot is taken, instead of a
   broken picture.
 
+### Security
+
+- The studio refuses requests other websites make to it, but a request whose path was written with
+  percent codes, such as `/%61pi/project`, got past that check. A page open in the same browser could
+  have used it to press buttons on a connected phone or change the project. It now checks the
+  address the request reaches, however it was written. The same trick also got past the lock that
+  keeps cases and settings unchanged during Run all.
+
 ## [0.1.2] - 2026-11-08
 
 ### Added
