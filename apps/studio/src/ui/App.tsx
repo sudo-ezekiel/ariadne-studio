@@ -275,7 +275,11 @@ export function App() {
     followPhoneNow.current = on;
     // Off is always sent, even before the phone is on: the server then drops a start still under way.
     if (on) phoneTriedFor.current = undefined;
-    else void api.phoneStop().then(setPhone, () => undefined);
+    else
+      void api.phoneStop().then(setPhone, (error: unknown) => {
+        // With no recording open the phone is not being read, so a stop that failed changes nothing.
+        if (recordingNow.current) toast(`The phone may still be recorded until this recording ends: ${error instanceof Error ? error.message : String(error)}`);
+      });
   };
 
   // Closing a file goes back to the tab that was showing before it.

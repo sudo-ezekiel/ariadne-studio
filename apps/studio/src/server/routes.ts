@@ -485,15 +485,28 @@ export function registerRoutes(app: FastifyInstance, state: ServerState): void {
   // Only a request the phone yielded to hands it back, and to the same capture: one refused
   // before that, or answered after the capture was replaced, must not end another's hand-off.
   const yielded = new WeakMap<object, PhoneCapture>();
+  /** Hands the phone back once, though a request can end both by its answer and by the browser going. */
+  const handBack = (request: object) => {
+    const phone = yielded.get(request);
+    yielded.delete(request);
+    phone?.screenActed();
+  };
   app.addHook('preHandler', async (request) => {
     const phone = state.phone;
     if (!phone || !actsOnScreen(request)) return;
     yielded.set(request, phone);
     await phone.yieldToScreen();
   });
-  app.addHook('onResponse', async (request) => {
-    yielded.get(request)?.screenActed();
+  // The handler is done. A browser that went while it ran, as on a page reload mid-step, gets no
+  // answer, so onResponse never runs and the phone is handed back here; one that goes while the
+  // answer is sent, when the answer closes. Not before: the step is not done until the handler is.
+  app.addHook('onSend', async (request, reply, payload) => {
+    if (!yielded.has(request)) return payload;
+    if (reply.raw.destroyed) handBack(request);
+    else reply.raw.once('close', () => handBack(request));
+    return payload;
   });
+  app.addHook('onResponse', async (request) => handBack(request));
 
   app.get('/api/project', async () => projectInfo(state));
 

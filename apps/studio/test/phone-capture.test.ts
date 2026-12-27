@@ -4,6 +4,8 @@
 // together without adb.
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync, mkdirSync } from 'node:fs';
+import { request as httpRequest, type ClientRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -796,6 +798,9 @@ describe('the lock screen while recording', () => {
     // A touch makes the capture follow, so snapshots come back to back.
     await finger(r, SIGN_IN);
     await waitFor(async () => (await status(r)).following === true, 'following');
+    // The touch's step takes its screenshot later, and that capture asks the phone about the lock
+    // outside the limiter: count only from after it.
+    await waitFor(async () => r.device.captures >= 1 && (await currentSteps(r)).every((step) => step.screenshot !== undefined) && (await currentSteps(r)).length >= 1, 'the touch\'s step and its screenshot');
     r.tools.locked.mockClear();
     const snapshots = r.device.snapshots;
     const started = Date.now();
@@ -1290,6 +1295,125 @@ describe('a finger on the phone while the screen here is acting', () => {
     const steps = await currentSteps(r);
     expect(steps.map((step) => step.kind)).toEqual(['tap', 'expect', 'type', 'tap']);
     expect(steps[2]?.text).toBe('abc');
+  });
+
+  /** Listens on a free port; the rig's teardown closes the app, and with it the server. */
+  async function listen(r: Rig): Promise<number> {
+    await r.app.listen({ port: 0, host: '127.0.0.1' });
+    return (r.app.server.address() as AddressInfo).port;
+  }
+
+  /** A real POST. `done` settles with the status once answered, or with undefined when the request was destroyed. */
+  function post(port: number, url: string, payload: object): { req: ClientRequest; done: Promise<number | undefined> } {
+    const body = JSON.stringify(payload);
+    let finish: (status: number | undefined) => void = () => undefined;
+    const done = new Promise<number | undefined>((resolve) => {
+      finish = resolve;
+    });
+    const req = httpRequest(
+      { host: '127.0.0.1', port, path: url, method: 'POST', headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } },
+      (res) => {
+        res.resume();
+        res.on('end', () => finish(res.statusCode));
+        res.on('error', () => finish(undefined));
+      },
+    );
+    // Destroying the request makes it emit ECONNRESET; that is the point of these tests, not a failure.
+    req.on('error', () => finish(undefined));
+    req.on('close', () => finish(undefined));
+    req.end(body);
+    return { req, done };
+  }
+
+  /** Makes the next Back from the screen here wait for release(), and says when it has begun. */
+  function gateBack(r: Rig): { begun: Promise<void>; release: () => void } {
+    let begin: () => void = () => undefined;
+    const begun = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.spyOn(r.device, 'back').mockImplementation(async () => {
+      begin();
+      await gate;
+    });
+    return { begun, release };
+  }
+
+  it('hands the phone back once when the browser drops a screen request while the step runs', async () => {
+    const r = await rig();
+    r.device.nodes = typingScreen('');
+    r.device.keyboard = KEYBOARD;
+    await startPhone(r);
+    const port = await listen(r);
+    const acted = vi.spyOn(PhoneCapture.prototype, 'screenActed');
+    const back = gateBack(r);
+    const sent = post(port, '/api/action/back', {});
+    await back.begun;
+    sent.req.destroy();
+    expect(await sent.done).toBeUndefined();
+    // The step is not over until the device is done, so the phone is not handed back before that.
+    expect(acted).not.toHaveBeenCalled();
+    back.release();
+    await waitFor(() => acted.mock.calls.length > 0, 'the hand-back');
+    await sleep(100);
+    expect(acted).toHaveBeenCalledTimes(1);
+  });
+
+  it('notices text that arrives on the phone with no touch after the browser dropped a screen request', async () => {
+    const r = await rig();
+    r.device.nodes = appScreen([field('f', 900, { focused: true, value: '' })]);
+    await startPhone(r);
+    const port = await listen(r);
+    const acted = vi.spyOn(PhoneCapture.prototype, 'screenActed');
+    const back = gateBack(r);
+    const sent = post(port, '/api/action/back', {});
+    await back.begun;
+    sent.req.destroy();
+    await sent.done;
+    back.release();
+    await waitFor(() => acted.mock.calls.length > 0, 'the hand-back');
+    await waitForSteps(r, 1);
+    // The field is followed afresh from its empty text, which only happens once the phone is handed back.
+    await settled(r);
+    // Autofill: the field changes with no finger on the phone.
+    r.device.nodes = appScreen([field('f', 900, { focused: true, value: 'maria' })]);
+    await settled(r);
+    await finger(r, REGISTER);
+    const steps = await waitForSteps(r, 3);
+    expect(steps.map((step) => step.kind)).toEqual(['back', 'type', 'tap']);
+    expect(steps[1]?.text).toBe('maria');
+  });
+
+  it('hands the phone back exactly once for a screen request answered over a real connection', async () => {
+    const r = await rig();
+    await startPhone(r);
+    const port = await listen(r);
+    const acted = vi.spyOn(PhoneCapture.prototype, 'screenActed');
+    const sent = post(port, '/api/action/back', {});
+    expect(await sent.done).toBe(200);
+    // The answer and the closing of the connection both end the request; only one may hand back.
+    await sleep(100);
+    expect(acted).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the phone back once when the browser goes while the answer is held back', async () => {
+    const r = await rig();
+    const answer = holdResponse(r, '/api/action/back');
+    await startPhone(r);
+    const port = await listen(r);
+    const acted = vi.spyOn(PhoneCapture.prototype, 'screenActed');
+    const sent = post(port, '/api/action/back', {});
+    await answer.reached;
+    expect(acted).not.toHaveBeenCalled();
+    sent.req.destroy();
+    await sent.done;
+    answer.send();
+    await waitFor(() => acted.mock.calls.length > 0, 'the hand-back');
+    await sleep(100);
+    expect(acted).toHaveBeenCalledTimes(1);
   });
 });
 
